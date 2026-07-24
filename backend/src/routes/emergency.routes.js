@@ -10,6 +10,6 @@ router.get("/test", (req, res) => {
     });
 });
 
-router.post("/send", emergencyController.sendTestMessage);
+router.post("/send", emergencyController.sendEmergencyAlert);
 
 module.exports = router;
