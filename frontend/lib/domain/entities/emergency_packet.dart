@@ -78,7 +78,7 @@ class EmergencyPacket {
       'batteryLevel': batteryLevel,
       'deviceId': deviceId,
       'connectionType': connectionType,
-      'contacts': contacts.map((e) => {'id': e.id, 'name': e.name, 'phoneNumber': e.phoneNumber}).toList(),
+      'contacts': contacts.map((e) => {'id': e.id, 'name': e.name, 'phoneNumber': e.phoneNumber, 'email': e.email, 'telegramChatId': e.telegramChatId}).toList(),
       'status': status.name,
       'firmwareVersion': firmwareVersion,
       'deviceModel': deviceModel,

@@ -4,6 +4,7 @@ import 'package:lifora/app/theme/app_colors.dart';
 import 'package:lifora/core/location_utils.dart';
 import 'package:lifora/domain/entities/alert.dart';
 import 'package:lifora/presentation/providers/live_alert_provider.dart';
+import 'package:lifora/presentation/providers/emergency_packet_provider.dart';
 import 'package:lifora/presentation/widgets/location_map_card.dart';
 import 'package:lifora/presentation/widgets/sos_status_ladder.dart';
 
@@ -27,6 +28,7 @@ class _LiveAlertScreenState extends State<LiveAlertScreen> {
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<LiveAlertProvider>();
+    final packetProvider = context.watch<EmergencyPacketProvider>();
     final alert = provider.currentAlert;
     final theme = Theme.of(context);
 
@@ -108,6 +110,10 @@ class _LiveAlertScreenState extends State<LiveAlertScreen> {
                       ),
                       textAlign: TextAlign.center,
                     ),
+                    if (isFinished && alert.status == AlertStatus.delivered) ...[
+                      const SizedBox(height: 16),
+                      _buildDeliveryStatus(context, packetProvider.latestDeliveryResult),
+                    ],
                   ],
                 ),
               ),
@@ -184,6 +190,71 @@ class _LiveAlertScreenState extends State<LiveAlertScreen> {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildDeliveryStatus(BuildContext context, dynamic deliveryResult) {
+    if (deliveryResult == null) return const SizedBox.shrink();
+
+    final theme = Theme.of(context);
+
+    if (!deliveryResult.backendReached) {
+      return Column(
+        children: [
+          Text(
+            'Email: — Backend unreachable',
+            style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.error),
+          ),
+          Text(
+            'Telegram: — Backend unreachable',
+            style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.error),
+          ),
+        ],
+      );
+    }
+
+    String emailStatus;
+    if (deliveryResult.emailAttempted == 0) {
+      emailStatus = '— Not configured';
+    } else {
+      emailStatus = '${deliveryResult.emailSent} sent, ${deliveryResult.emailFailed} failed';
+    }
+
+    String telegramStatus;
+    if (deliveryResult.telegramAttempted == 0) {
+      telegramStatus = '— Not configured';
+    } else {
+      telegramStatus = '${deliveryResult.telegramSent} sent, ${deliveryResult.telegramFailed} failed';
+    }
+
+    return Column(
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              deliveryResult.emailSent > 0 ? Icons.check : (deliveryResult.emailAttempted > 0 ? Icons.close : Icons.remove),
+              size: 16,
+              color: deliveryResult.emailSent > 0 ? Colors.green : (deliveryResult.emailAttempted > 0 ? theme.colorScheme.error : theme.colorScheme.onSurfaceVariant),
+            ),
+            const SizedBox(width: 4),
+            Text('Email: $emailStatus', style: theme.textTheme.bodyMedium),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              deliveryResult.telegramSent > 0 ? Icons.check : (deliveryResult.telegramAttempted > 0 ? Icons.close : Icons.remove),
+              size: 16,
+              color: deliveryResult.telegramSent > 0 ? Colors.green : (deliveryResult.telegramAttempted > 0 ? theme.colorScheme.error : theme.colorScheme.onSurfaceVariant),
+            ),
+            const SizedBox(width: 4),
+            Text('Telegram: $telegramStatus', style: theme.textTheme.bodyMedium),
+          ],
+        ),
+      ],
     );
   }
 }

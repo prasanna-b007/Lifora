@@ -27,7 +27,7 @@ class AlertHiveModelAdapter extends TypeAdapter<AlertHiveModel> {
       accuracy: fields[7] as double,
       notifiedContactIds: (fields[8] as List).cast<String>(),
       batteryAtTrigger: fields[9] as int?,
-      locationFailed: fields[10] as bool? ?? false,
+      locationFailed: fields[10] as bool,
     );
   }
 

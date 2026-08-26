@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:lifora/domain/entities/alert.dart';
 import 'package:lifora/domain/entities/layer_status.dart';
@@ -30,7 +31,7 @@ class LiveAlertProvider extends ChangeNotifier {
 
   StreamSubscription<WearableEvent>? _eventSub;
   int? _forcedEscalationLayerForCurrentAlert;
-  
+
   bool _isStartingAlert = false;
   String? _activeAlertId;
 
@@ -62,6 +63,7 @@ class LiveAlertProvider extends ChangeNotifier {
 
   bool get isLocationLoading => _isLocationLoading;
   bool get isAddressLoading => _isAddressLoading;
+
   bool get hasLocation =>
       _currentAlert != null &&
       !_isLocationLoading &&
@@ -69,9 +71,11 @@ class LiveAlertProvider extends ChangeNotifier {
       !_currentAlert!.locationFailed &&
       _currentAlert!.latitude != 0.0 &&
       _currentAlert!.longitude != 0.0;
+
   String? get locationErrorMessage => _locationErrorMessage;
   String? get address => _address;
   String? get addressErrorMessage => _addressErrorMessage;
+
   double get latitude => _currentAlert?.latitude ?? 0.0;
   double get longitude => _currentAlert?.longitude ?? 0.0;
 
@@ -91,22 +95,29 @@ class LiveAlertProvider extends ChangeNotifier {
   /// Starts a new SOS alert sequence from a triggered wearable event.
   Future<void> _startAlertFromEvent(WearableEvent event) async {
     if (_isStartingAlert) {
-      debugPrint('SOS sequence already starting. Ignoring concurrent trigger.');
+      debugPrint(
+        'SOS sequence already starting. Ignoring concurrent trigger.',
+      );
       return;
     }
 
-    if (_currentAlert != null && _currentAlert!.status == AlertStatus.inProgress) {
-      return; // Already running
+    if (_currentAlert != null &&
+        _currentAlert!.status == AlertStatus.inProgress) {
+      return;
     }
 
     _isStartingAlert = true;
+
     try {
       _escalationTimer?.cancel();
-      
-      int? batteryAtTrigger = event.payload['batteryLevel'] as int?;
-      _forcedEscalationLayerForCurrentAlert = event.payload['forcedOutcomeLayer'] as int?;
 
-      // Reset ALL transient state for the new alert
+      int? batteryAtTrigger =
+          event.payload['batteryLevel'] as int?;
+
+      _forcedEscalationLayerForCurrentAlert =
+          event.payload['forcedOutcomeLayer'] as int?;
+
+      // Reset ALL transient state for the new alert.
       _currentAlert = null;
       _address = null;
       _addressErrorMessage = null;
@@ -114,113 +125,257 @@ class LiveAlertProvider extends ChangeNotifier {
       _isAddressLoading = true;
       _locationErrorMessage = null;
       _currentLayerIndex = 0;
-      
-      // Generate a unique ID for this alert session for timer safety
-      _activeAlertId = DateTime.now().millisecondsSinceEpoch.toString();
+
+      // Generate a unique ID for this alert session for timer safety.
+      _activeAlertId =
+          DateTime.now().millisecondsSinceEpoch.toString();
+
       final currentAlertId = _activeAlertId!;
-      
+
       notifyListeners();
-      
-      debugPrint('SOS Started: ID $currentAlertId, Type: ${event.type}');
-      eventLogger?.addLog('Location Requested', 'Requesting current GPS location.', EventCategory.gps);
-      
+
+      debugPrint(
+        'SOS Started: ID $currentAlertId, Type: ${event.type}',
+      );
+
+      eventLogger?.addLog(
+        'Location Requested',
+        'Requesting current GPS location.',
+        EventCategory.gps,
+      );
+
       double lat = 0.0;
       double lng = 0.0;
       double accuracy = 0.0;
       String addr = 'Unknown';
       bool locFailed = false;
-      
+
+      // ----------------------------------------------------------
+      // Get current location
+      // ----------------------------------------------------------
+
       try {
         debugPrint('Requesting GPS...');
-        // Fetch location (timeout handled within geolocator_location_service)
-        final locationResult = await _locationService.getCurrentLocation();
+
+        final locationResult =
+            await _locationService.getCurrentLocation();
+
         if (locationResult.isMockLocation) {
-          _locationErrorMessage = 'Please enable location services.';
+          _locationErrorMessage =
+              'Please enable location services.';
+
           locFailed = true;
-          debugPrint('Location Result: Mock location returned. Location failed.');
-          eventLogger?.addLog('Location Failed', 'GPS location unavailable; using fallback.', EventCategory.gps);
+
+          debugPrint(
+            'Location Result: Mock location returned. '
+            'Location failed.',
+          );
+
+          eventLogger?.addLog(
+            'Location Failed',
+            'GPS location unavailable; using fallback.',
+            EventCategory.gps,
+          );
         } else {
           lat = locationResult.latitude;
           lng = locationResult.longitude;
           accuracy = locationResult.accuracy;
+
           _locationErrorMessage = null;
-          debugPrint('Location Acquired: lat=$lat, lng=$lng');
-          
+
+          debugPrint(
+            'Location Acquired: lat=$lat, lng=$lng',
+          );
+
+          // ------------------------------------------------------
+          // Get address from coordinates
+          // ------------------------------------------------------
+
           try {
             debugPrint('Requesting Address...');
+
             final addressResult = await _locationService
                 .getAddressFromCoordinates(lat, lng)
                 .timeout(const Duration(seconds: 8));
+
             addr = addressResult;
-            debugPrint('Address Acquired: $addr');
+
+            debugPrint(
+              'Address Acquired: $addr',
+            );
           } catch (e) {
-            debugPrint('Address lookup failed: $e');
+            debugPrint(
+              'Address lookup failed: $e',
+            );
           }
-          
-          eventLogger?.addLog('Location Acquired', 'GPS location successfully acquired.', EventCategory.gps);
+
+          eventLogger?.addLog(
+            'Location Acquired',
+            'GPS location successfully acquired.',
+            EventCategory.gps,
+          );
         }
       } catch (e) {
-        _locationErrorMessage = e.toString().replaceFirst('Exception: ', '');
+        _locationErrorMessage =
+            e.toString().replaceFirst('Exception: ', '');
+
         locFailed = true;
-        eventLogger?.addLog('Location Failed', 'Failed to acquire GPS location.', EventCategory.gps);
-        debugPrint('Location fetch failed: $e');
+
+        eventLogger?.addLog(
+          'Location Failed',
+          'Failed to acquire GPS location.',
+          EventCategory.gps,
+        );
+
+        debugPrint(
+          'Location fetch failed: $e',
+        );
       }
-      
+
       _isLocationLoading = false;
       _isAddressLoading = false;
-      
+
+      // ----------------------------------------------------------
+      // Get emergency contacts
+      // ----------------------------------------------------------
+
       final contacts = _contactRepository.getContacts();
-      
-      // GENERATE PACKET BEFORE ALERT STARTS
-      debugPrint('Generating Emergency Packet...');
-    _emergencyPacketProvider?.generatePacket(
-      device: _connectionService.device,
-      triggerType: event.type,
-      latitude: lat,
-      longitude: lng,
-      address: addr,
-      contacts: contacts,
-    );
-    
-    eventLogger?.addLog('SOS Started', 'SOS sequence initiated.', EventCategory.alert);
+      debugPrint('');
+      debugPrint('========== CONTACT DEBUG ==========');
+      debugPrint('Contacts retrieved from repository: ${contacts.length}');
 
-    // Initialize the alert state
-    _currentAlert = Alert(
-      id: currentAlertId,
-      timestamp: DateTime.now(),
-      status: AlertStatus.inProgress,
-      resolvedAtLayer: 0,
-      latitude: lat,
-      longitude: lng,
-      accuracy: accuracy,
-      batteryAtTrigger: batteryAtTrigger,
-      notifiedContactIds: [],
-      locationFailed: locFailed,
-      layers: const [
-        LayerStatus(layer: 1, label: 'BLE to Phone', state: LayerState.pending),
-        LayerStatus(layer: 2, label: 'GSM / SMS Fallback', state: LayerState.pending),
-        LayerStatus(layer: 3, label: 'BLE Mesh Relay', state: LayerState.pending),
-      ],
-    );
+      for (final contact in contacts) {
+        debugPrint(
+          'Contact: '
+          'id=${contact.id}, '
+          'name=${contact.name}, '
+          'email=${contact.email}, '
+          'telegramChatId=${contact.telegramChatId}, '
+          'primary=${contact.isPrimary}',
+        );
+        debugPrint('===================================');
+        debugPrint('');
+      }
 
-    _currentLayerIndex = 0;
-    _address = addr;
-    if (addr == 'Address unavailable') {
-      _addressErrorMessage = 'Unable to resolve address.';
-    } else {
-      _addressErrorMessage = null;
-    }
-    
-    notifyListeners();
+      // ----------------------------------------------------------
+      // Generate and SEND Emergency Packet
+      // ----------------------------------------------------------
 
-    try {
-      await _notificationService.notifySosTriggered(_currentAlert!);
-      eventLogger?.addLog('Notification Sent', 'SOS triggered notification sent.', EventCategory.notification);
-    } catch (e) {
-      eventLogger?.addLog('Notification Failed', 'Failed to send SOS notification.', EventCategory.notification);
-    }
+      debugPrint(
+        'Generating Emergency Packet...',
+      );
 
-      // Begin the escalation simulation
+      final packetResult =
+          await _emergencyPacketProvider?.generateAndSendPacket(
+                device: _connectionService.device,
+                triggerType: event.type,
+                latitude: lat,
+                longitude: lng,
+                address: addr,
+                contacts: contacts,
+              );
+
+      if (packetResult?.backendReached == true) {
+        debugPrint(
+          'Emergency packet successfully sent to backend.',
+        );
+
+        eventLogger?.addLog(
+          'Emergency Packet Sent',
+          'Emergency packet successfully sent to backend.',
+          EventCategory.alert,
+        );
+      } else {
+        debugPrint(
+          'Emergency packet failed to reach backend.',
+        );
+
+        eventLogger?.addLog(
+          'Emergency Packet Failed',
+          'Emergency packet could not be sent to backend.',
+          EventCategory.alert,
+        );
+      }
+
+      // ----------------------------------------------------------
+      // Start SOS alert
+      // ----------------------------------------------------------
+
+      eventLogger?.addLog(
+        'SOS Started',
+        'SOS sequence initiated.',
+        EventCategory.alert,
+      );
+
+      // Initialize the alert state.
+      _currentAlert = Alert(
+        id: currentAlertId,
+        timestamp: DateTime.now(),
+        status: AlertStatus.inProgress,
+        resolvedAtLayer: 0,
+        latitude: lat,
+        longitude: lng,
+        accuracy: accuracy,
+        batteryAtTrigger: batteryAtTrigger,
+        notifiedContactIds: [],
+        locationFailed: locFailed,
+        layers: const [
+          LayerStatus(
+            layer: 1,
+            label: 'BLE to Phone',
+            state: LayerState.pending,
+          ),
+          LayerStatus(
+            layer: 2,
+            label: 'GSM / SMS Fallback',
+            state: LayerState.pending,
+          ),
+          LayerStatus(
+            layer: 3,
+            label: 'BLE Mesh Relay',
+            state: LayerState.pending,
+          ),
+        ],
+      );
+
+      _currentLayerIndex = 0;
+      _address = addr;
+
+      if (addr == 'Address unavailable') {
+        _addressErrorMessage =
+            'Unable to resolve address.';
+      } else {
+        _addressErrorMessage = null;
+      }
+
+      notifyListeners();
+
+      // ----------------------------------------------------------
+      // Send SOS notification
+      // ----------------------------------------------------------
+
+      try {
+        await _notificationService.notifySosTriggered(
+          _currentAlert!,
+        );
+
+        eventLogger?.addLog(
+          'Notification Sent',
+          'SOS triggered notification sent.',
+          EventCategory.notification,
+        );
+      } catch (e) {
+        eventLogger?.addLog(
+          'Notification Failed',
+          'Failed to send SOS notification.',
+          EventCategory.notification,
+        );
+      }
+
+      // ----------------------------------------------------------
+      // Begin escalation simulation
+      // ----------------------------------------------------------
+
       _processNextLayer();
     } finally {
       _isStartingAlert = false;
@@ -229,7 +384,8 @@ class LiveAlertProvider extends ChangeNotifier {
 
   /// Cancels an ongoing alert.
   void cancelAlert() {
-    if (_currentAlert == null || _currentAlert!.status != AlertStatus.inProgress) {
+    if (_currentAlert == null ||
+        _currentAlert!.status != AlertStatus.inProgress) {
       return;
     }
 
@@ -239,131 +395,243 @@ class LiveAlertProvider extends ChangeNotifier {
     _currentAlert = _currentAlert!.copyWith(
       status: AlertStatus.cancelled,
     );
-    
-    eventLogger?.addLog('SOS Cancelled', 'SOS sequence cancelled by user.', EventCategory.alert);
 
-    _notificationService.notifySosCancelled(_currentAlert!).then((_) {
-      eventLogger?.addLog('Notification Sent', 'SOS cancelled notification sent.', EventCategory.notification);
+    eventLogger?.addLog(
+      'SOS Cancelled',
+      'SOS sequence cancelled by user.',
+      EventCategory.alert,
+    );
+
+    _notificationService
+        .notifySosCancelled(_currentAlert!)
+        .then((_) {
+      eventLogger?.addLog(
+        'Notification Sent',
+        'SOS cancelled notification sent.',
+        EventCategory.notification,
+      );
     }).catchError((_) {
-      eventLogger?.addLog('Notification Failed', 'Failed to send cancel notification.', EventCategory.notification);
+      eventLogger?.addLog(
+        'Notification Failed',
+        'Failed to send cancel notification.',
+        EventCategory.notification,
+      );
     });
-    
-    // Save to history
+
+    // Save to history.
     _alertRepository.addAlert(_currentAlert!);
+
     notifyListeners();
   }
 
   void _processNextLayer() {
-    if (_currentAlert == null || _currentAlert!.status != AlertStatus.inProgress) return;
-    
-    // If we've exhausted all layers, the alert has failed entirely.
-    if (_currentLayerIndex >= _currentAlert!.layers.length) {
-      _currentAlert = _currentAlert!.copyWith(status: AlertStatus.cancelled); // Terminal state
-      _alertRepository.addAlert(_currentAlert!);
-      notifyListeners();
+    if (_currentAlert == null ||
+        _currentAlert!.status != AlertStatus.inProgress) {
       return;
     }
 
-    // Set current layer to attempting
-    _updateLayerState(_currentLayerIndex, LayerState.attempting);
+    // If we've exhausted all layers, the alert has failed entirely.
+    if (_currentLayerIndex >= _currentAlert!.layers.length) {
+      _currentAlert = _currentAlert!.copyWith(
+        status: AlertStatus.cancelled,
+      );
 
-    // Simulate delay for the current layer
+      _alertRepository.addAlert(_currentAlert!);
+
+      notifyListeners();
+
+      return;
+    }
+
+    // Set current layer to attempting.
+    _updateLayerState(
+      _currentLayerIndex,
+      LayerState.attempting,
+    );
+
+    // Simulate delay for the current layer.
     final timerAlertId = _currentAlert!.id;
-    _escalationTimer = Timer(const Duration(seconds: 3), () {
-      if (_currentAlert == null || _currentAlert!.status != AlertStatus.inProgress || _activeAlertId != timerAlertId) {
-        debugPrint('Timer callback ignored for alert $timerAlertId (current active: $_activeAlertId, status: ${_currentAlert?.status})');
-        return;
-      }
 
-      // Logic to determine success/failure for the simulation
-      bool layerSucceeded = false;
-      String? detail;
+    _escalationTimer = Timer(
+      const Duration(seconds: 3),
+      () {
+        if (_currentAlert == null ||
+            _currentAlert!.status != AlertStatus.inProgress ||
+            _activeAlertId != timerAlertId) {
+          debugPrint(
+            'Timer callback ignored for alert $timerAlertId '
+            '(current active: $_activeAlertId, '
+            'status: ${_currentAlert?.status})',
+          );
 
-      if (_forcedEscalationLayerForCurrentAlert != null) {
-        if (_currentLayerIndex + 1 == _forcedEscalationLayerForCurrentAlert) {
-          layerSucceeded = true;
-          detail = 'Delivered via forced layer ${_currentLayerIndex + 1}.';
-        } else {
-          layerSucceeded = false;
-          detail = 'Failed due to forced escalation simulation.';
+          return;
         }
-      } else {
-        if (_currentLayerIndex == 0) {
-          // Layer 1 (BLE): Succeeds if the device is connected
-          if (_connectionService.isConnected) {
+
+        // Logic to determine success/failure for the simulation.
+        bool layerSucceeded = false;
+        String? detail;
+
+        if (_forcedEscalationLayerForCurrentAlert != null) {
+          if (_currentLayerIndex + 1 ==
+              _forcedEscalationLayerForCurrentAlert) {
             layerSucceeded = true;
-            detail = 'Delivered via connected phone.';
-            eventLogger?.addLog('BLE Success', 'Delivered via BLE.', EventCategory.alert);
+
+            detail =
+                'Delivered via forced layer '
+                '${_currentLayerIndex + 1}.';
           } else {
-            detail = 'Phone out of BLE range or disconnected.';
-            eventLogger?.addLog('BLE Failed', 'BLE fallback failed.', EventCategory.alert);
+            layerSucceeded = false;
+
+            detail =
+                'Failed due to forced escalation simulation.';
           }
-        } else if (_currentLayerIndex == 1) {
-          // Layer 2 (GSM): Simulating high chance of success
-          layerSucceeded = true;
-          detail = 'Delivered via cellular network.';
-          eventLogger?.addLog('GSM Success', 'Delivered via GSM.', EventCategory.alert);
         } else {
-          // Layer 3 (Mesh): Fallback
-          layerSucceeded = true;
-          detail = 'Delivered via nearby node.';
-          eventLogger?.addLog('Mesh Success', 'Delivered via Mesh network.', EventCategory.alert);
+          if (_currentLayerIndex == 0) {
+            // Layer 1 (BLE):
+            // Succeeds if the device is connected.
+            if (_connectionService.isConnected) {
+              layerSucceeded = true;
+
+              detail =
+                  'Delivered via connected phone.';
+
+              eventLogger?.addLog(
+                'BLE Success',
+                'Delivered via BLE.',
+                EventCategory.alert,
+              );
+            } else {
+              detail =
+                  'Phone out of BLE range or disconnected.';
+
+              eventLogger?.addLog(
+                'BLE Failed',
+                'BLE fallback failed.',
+                EventCategory.alert,
+              );
+            }
+          } else if (_currentLayerIndex == 1) {
+            // Layer 2 (GSM):
+            // Simulating high chance of success.
+            layerSucceeded = true;
+
+            detail =
+                'Delivered via cellular network.';
+
+            eventLogger?.addLog(
+              'GSM Success',
+              'Delivered via GSM.',
+              EventCategory.alert,
+            );
+          } else {
+            // Layer 3 (Mesh):
+            // Fallback.
+            layerSucceeded = true;
+
+            detail =
+                'Delivered via nearby node.';
+
+            eventLogger?.addLog(
+              'Mesh Success',
+              'Delivered via Mesh network.',
+              EventCategory.alert,
+            );
+          }
         }
-      }
 
-      if (layerSucceeded) {
-        // Mark as succeeded and finish alert
-        _updateLayerState(_currentLayerIndex, LayerState.succeeded, detail: detail);
-        
-        final contacts = _contactRepository.getContacts();
-        final notifiedIds = contacts.map((c) => c.id).toList();
+        if (layerSucceeded) {
+          // Mark as succeeded and finish alert.
+          _updateLayerState(
+            _currentLayerIndex,
+            LayerState.succeeded,
+            detail: detail,
+          );
 
-        _currentAlert = _currentAlert!.copyWith(
-          status: AlertStatus.delivered,
-          resolvedAtLayer: _currentLayerIndex + 1,
-          notifiedContactIds: notifiedIds,
-        );
-        
-        eventLogger?.addLog('Alert Delivered', 'SOS successfully delivered.', EventCategory.alert);
+          final contacts = _contactRepository.getContacts();
 
-        _notificationService.notifySosDelivered(_currentAlert!).then((_) {
-          eventLogger?.addLog('Notification Sent', 'SOS delivered notification sent.', EventCategory.notification);
-        }).catchError((_) {
-          eventLogger?.addLog('Notification Failed', 'Failed to send delivery notification.', EventCategory.notification);
-        });
+          final notifiedIds =
+              contacts.map((c) => c.id).toList();
 
-        // Save to history
-        _alertRepository.addAlert(_currentAlert!);
-        notifyListeners();
-      } else {
-        // Mark as failed and move to next
-        _updateLayerState(_currentLayerIndex, LayerState.failed, detail: detail);
-        _currentLayerIndex++;
-        _processNextLayer();
-      }
-    });
+          _currentAlert = _currentAlert!.copyWith(
+            status: AlertStatus.delivered,
+            resolvedAtLayer: _currentLayerIndex + 1,
+            notifiedContactIds: notifiedIds,
+          );
+
+          eventLogger?.addLog(
+            'Alert Delivered',
+            'SOS successfully delivered.',
+            EventCategory.alert,
+          );
+
+          _notificationService
+              .notifySosDelivered(_currentAlert!)
+              .then((_) {
+            eventLogger?.addLog(
+              'Notification Sent',
+              'SOS delivered notification sent.',
+              EventCategory.notification,
+            );
+          }).catchError((_) {
+            eventLogger?.addLog(
+              'Notification Failed',
+              'Failed to send delivery notification.',
+              EventCategory.notification,
+            );
+          });
+
+          // Save to history.
+          _alertRepository.addAlert(_currentAlert!);
+
+          notifyListeners();
+        } else {
+          // Mark as failed and move to next.
+          _updateLayerState(
+            _currentLayerIndex,
+            LayerState.failed,
+            detail: detail,
+          );
+
+          _currentLayerIndex++;
+
+          _processNextLayer();
+        }
+      },
+    );
   }
 
+  void _updateLayerState(
+    int index,
+    LayerState state, {
+    String? detail,
+  }) {
+    final updatedLayers =
+        List<LayerStatus>.from(_currentAlert!.layers);
 
-
-  void _updateLayerState(int index, LayerState state, {String? detail}) {
-    final updatedLayers = List<LayerStatus>.from(_currentAlert!.layers);
     updatedLayers[index] = updatedLayers[index].copyWith(
       state: state,
       detail: detail,
     );
-    _currentAlert = _currentAlert!.copyWith(layers: updatedLayers);
+
+    _currentAlert = _currentAlert!.copyWith(
+      layers: updatedLayers,
+    );
+
     notifyListeners();
   }
 
   Future<void> retryLocation() async {
-    if (_currentAlert == null || _currentAlert!.status != AlertStatus.inProgress) return;
-    
+    if (_currentAlert == null ||
+        _currentAlert!.status != AlertStatus.inProgress) {
+      return;
+    }
+
     _isLocationLoading = true;
     _isAddressLoading = true;
     _locationErrorMessage = null;
+
     notifyListeners();
-    
+
     double lat = 0.0;
     double lng = 0.0;
     double accuracy = 0.0;
@@ -371,29 +639,41 @@ class LiveAlertProvider extends ChangeNotifier {
     bool locFailed = false;
 
     try {
-      final locationResult = await _locationService.getCurrentLocation();
+      final locationResult =
+          await _locationService.getCurrentLocation();
+
       if (locationResult.isMockLocation) {
-        _locationErrorMessage = 'Please enable location services.';
+        _locationErrorMessage =
+            'Please enable location services.';
+
         locFailed = true;
       } else {
         lat = locationResult.latitude;
         lng = locationResult.longitude;
         accuracy = locationResult.accuracy;
+
         _locationErrorMessage = null;
+
         try {
-          addr = await _locationService.getAddressFromCoordinates(lat, lng);
+          addr = await _locationService
+              .getAddressFromCoordinates(lat, lng);
         } catch (_) {}
       }
     } catch (e) {
-      _locationErrorMessage = e.toString().replaceFirst('Exception: ', '');
+      _locationErrorMessage =
+          e.toString().replaceFirst('Exception: ', '');
+
       locFailed = true;
     }
-    
+
     _isLocationLoading = false;
     _isAddressLoading = false;
+
     _address = addr;
+
     if (addr == 'Address unavailable') {
-      _addressErrorMessage = 'Unable to resolve address.';
+      _addressErrorMessage =
+          'Unable to resolve address.';
     } else {
       _addressErrorMessage = null;
     }
@@ -404,6 +684,7 @@ class LiveAlertProvider extends ChangeNotifier {
       accuracy: accuracy,
       locationFailed: locFailed,
     );
+
     notifyListeners();
   }
 
@@ -414,4 +695,3 @@ class LiveAlertProvider extends ChangeNotifier {
     super.dispose();
   }
 }
-

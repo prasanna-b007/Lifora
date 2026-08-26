@@ -23,6 +23,9 @@ class ContactHiveModel extends HiveObject {
   @HiveField(5)
   final bool isPrimary;
 
+  @HiveField(6)
+  final String? telegramChatId;
+
   ContactHiveModel({
     required this.id,
     required this.name,
@@ -30,6 +33,7 @@ class ContactHiveModel extends HiveObject {
     this.email,
     required this.relationship,
     required this.isPrimary,
+    this.telegramChatId,
   });
 
   /// Maps from Domain Entity to Hive Model
@@ -41,6 +45,7 @@ class ContactHiveModel extends HiveObject {
       email: contact.email,
       relationship: contact.relationship,
       isPrimary: contact.isPrimary,
+      telegramChatId: contact.telegramChatId,
     );
   }
 
@@ -51,6 +56,7 @@ class ContactHiveModel extends HiveObject {
       name: name,
       phoneNumber: phoneNumber,
       email: email,
+      telegramChatId: telegramChatId,
       relationship: relationship,
       isPrimary: isPrimary,
     );

@@ -16,6 +16,9 @@ class Contact {
   /// Email address for the contact.
   final String? email;
 
+  /// Telegram Chat ID for the contact.
+  final String? telegramChatId;
+
   /// Relationship to the user, e.g., 'Mother', 'Father', 'Sister'.
   final String relationship;
 
@@ -27,6 +30,7 @@ class Contact {
     required this.name,
     required this.phoneNumber,
     this.email,
+    this.telegramChatId,
     required this.relationship,
     required this.isPrimary,
   });
@@ -37,6 +41,7 @@ class Contact {
     String? name,
     String? phoneNumber,
     String? email,
+    String? telegramChatId,
     String? relationship,
     bool? isPrimary,
   }) {
@@ -45,6 +50,7 @@ class Contact {
       name: name ?? this.name,
       phoneNumber: phoneNumber ?? this.phoneNumber,
       email: email ?? this.email,
+      telegramChatId: telegramChatId ?? this.telegramChatId,
       relationship: relationship ?? this.relationship,
       isPrimary: isPrimary ?? this.isPrimary,
     );

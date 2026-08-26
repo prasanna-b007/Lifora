@@ -258,6 +258,15 @@ class _ContactCard extends StatelessWidget {
                           ),
                         ),
                       ],
+                      if (contact.telegramChatId != null && contact.telegramChatId!.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          'Telegram: ${contact.telegramChatId!}',
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -312,6 +321,7 @@ class _ContactFormState extends State<_ContactForm> {
   late final TextEditingController _phoneController;
   late final TextEditingController _relationController;
   late final TextEditingController _emailController;
+  late final TextEditingController _telegramController;
   bool _isPrimary = false;
 
   @override
@@ -322,6 +332,7 @@ class _ContactFormState extends State<_ContactForm> {
     _phoneController = TextEditingController(text: c?.phoneNumber ?? '');
     _relationController = TextEditingController(text: c?.relationship ?? '');
     _emailController = TextEditingController(text: c?.email ?? '');
+    _telegramController = TextEditingController(text: c?.telegramChatId ?? '');
     _isPrimary = c?.isPrimary ?? false;
   }
 
@@ -331,6 +342,7 @@ class _ContactFormState extends State<_ContactForm> {
     _phoneController.dispose();
     _relationController.dispose();
     _emailController.dispose();
+    _telegramController.dispose();
     super.dispose();
   }
 
@@ -343,6 +355,7 @@ class _ContactFormState extends State<_ContactForm> {
       name: _nameController.text.trim(),
       phoneNumber: _phoneController.text.trim(),
       email: _emailController.text.trim().isEmpty ? null : _emailController.text.trim(),
+      telegramChatId: _telegramController.text.trim().isEmpty ? null : _telegramController.text.trim(),
       relationship: _relationController.text.trim(),
       isPrimary: _isPrimary,
     );
@@ -421,6 +434,15 @@ class _ContactFormState extends State<_ContactForm> {
                 final emailRegex = RegExp(r"^[^@\s]+@[^@\s]+\.[^@\s]+");
                 return emailRegex.hasMatch(email) ? null : 'Enter a valid email';
               },
+            ),
+            const SizedBox(height: 16),
+            TextFormField(
+              controller: _telegramController,
+              decoration: const InputDecoration(
+                labelText: 'Telegram Chat ID (Optional)',
+                prefixIcon: Icon(Icons.telegram),
+              ),
+              keyboardType: TextInputType.number,
             ),
             const SizedBox(height: 16),
             CheckboxListTile(

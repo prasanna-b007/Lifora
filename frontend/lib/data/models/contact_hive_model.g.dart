@@ -23,13 +23,14 @@ class ContactHiveModelAdapter extends TypeAdapter<ContactHiveModel> {
       email: fields[3] as String?,
       relationship: fields[4] as String,
       isPrimary: fields[5] as bool,
+      telegramChatId: fields[6] as String?,
     );
   }
 
   @override
   void write(BinaryWriter writer, ContactHiveModel obj) {
     writer
-      ..writeByte(6)
+      ..writeByte(7)
       ..writeByte(0)
       ..write(obj.id)
       ..writeByte(1)
@@ -41,7 +42,9 @@ class ContactHiveModelAdapter extends TypeAdapter<ContactHiveModel> {
       ..writeByte(4)
       ..write(obj.relationship)
       ..writeByte(5)
-      ..write(obj.isPrimary);
+      ..write(obj.isPrimary)
+      ..writeByte(6)
+      ..write(obj.telegramChatId);
   }
 
   @override
